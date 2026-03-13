@@ -1,0 +1,23 @@
+[Unit]
+Description=Lab Guardian Student Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/lab_guardian join --roll-no ${ROLL_NO} --session-id ${SESSION_ID}
+EnvironmentFile=-/etc/lab_guardian/env
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=lab_guardian
+
+# Sandboxing
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

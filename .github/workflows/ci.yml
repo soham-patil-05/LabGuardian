@@ -1,0 +1,75 @@
+name: CI — Backend + Agent Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-unit:
+    name: Backend Unit Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: labinsight
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: labinsight
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U labinsight"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://labinsight:password@localhost:5432/labinsight
+      JWT_SECRET: ci-test-secret
+      NODE_ENV: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install backend deps
+        run: cd backend && npm ci
+
+      - name: Run migrations
+        run: cd backend && npm run migrate
+
+      - name: Run unit tests
+        run: cd backend && npm test -- --forceExit
+
+  agent-lint:
+    name: Agent Lint & Import Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install agent deps
+        run: |
+          cd lab_guardian
+          pip install -r requirements.txt
+          pip install -e .
+
+      - name: Verify imports
+        run: python -c "from lab_guardian import cli, api, ws_client, dispatcher; print('OK')"
+
+      - name: Basic flake8 lint
+        run: |
+          pip install flake8
+          flake8 lab_guardian/lab_guardian --max-line-length=120 --ignore=E501,W503
