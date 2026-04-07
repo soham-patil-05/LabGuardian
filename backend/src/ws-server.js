@@ -31,6 +31,10 @@ import {
     getNetworkInfo,
 } from './services/deviceService.js';
 import {
+    upsertDomainActivity,
+    getDomainActivity,
+} from './services/networkService.js';
+import {
     getLiveSession,
     upsertSessionStudent,
     touchLastSeen,
@@ -94,7 +98,7 @@ function extractToken(req) {
 const VALID_TYPES = new Set([
     'process_snapshot', 'process_new', 'process_update', 'process_end',
     'devices_snapshot', 'device_connected', 'device_disconnected',
-    'network_snapshot', 'network_update', 'heartbeat',
+    'network_snapshot', 'network_update', 'domain_activity', 'heartbeat',
 ]);
 
 function validateAgentMsg(msg) {
@@ -354,6 +358,9 @@ wss.on('connection', async (ws, req) => {
                     case 'network_update':
                         await upsertNetworkInfo(sessionId, studentId, msg.data);
                         break;
+                    case 'domain_activity':
+                        await upsertDomainActivity(sessionId, studentId, msg.data);
+                        break;
                     case 'heartbeat':
                         break;
                     default:
@@ -414,16 +421,20 @@ wss.on('connection', async (ws, req) => {
 
         // Send initial snapshots
         try {
-            const [processes, devices, network] = await Promise.all([
+            const [processes, devices, network, domains] = await Promise.all([
                 getProcesses(sessionId, studentId),
                 getDevices(sessionId, studentId),
                 getNetworkInfo(sessionId, studentId),
+                getDomainActivity(sessionId, studentId),
             ]);
 
             ws.send(JSON.stringify({ type: 'process_snapshot', data: processes }));
             ws.send(JSON.stringify({ type: 'devices_snapshot', data: devices }));
             if (network) {
                 ws.send(JSON.stringify({ type: 'network_snapshot', data: network }));
+            }
+            if (domains && domains.length > 0) {
+                ws.send(JSON.stringify({ type: 'domain_activity', data: domains }));
             }
 
             // Replay buffered events from Redis (if available)

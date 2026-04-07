@@ -154,5 +154,15 @@ export const api = {
       });
       return handleResponse(response);
     },
+
+    getDomainActivity: async (rollNo) => {
+      const response = await fetch(`${API_BASE}/teacher/students/${rollNo}/domain-activity`, {
+        headers: {
+          'Authorization': `Bearer ${getToken()}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      return handleResponse(response);
+    },
   },
 };

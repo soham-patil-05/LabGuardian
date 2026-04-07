@@ -8,6 +8,7 @@ import {
     getStudentDevices,
     getStudentNetwork,
     getStudentProcesses,
+    getStudentDomainActivity,
 } from '../controllers/studentsController.js';
 import { asyncHandler } from '../utils/helpers.js';
 
@@ -27,5 +28,6 @@ router.get('/sessions/:sessionId/students/:rollNo/processes', asyncHandler(getSt
 router.get('/students/:rollNo', asyncHandler(getStudentProfile));
 router.get('/students/:rollNo/devices', asyncHandler(getStudentDevices));
 router.get('/students/:rollNo/network', asyncHandler(getStudentNetwork));
+router.get('/students/:rollNo/domain-activity', asyncHandler(getStudentDomainActivity));
 
 export default router;

@@ -136,7 +136,8 @@ export async function getStudentDevices(req, res, next) {
 
         const result = await cached(`devices:${sessionId}:${studentId}`, 2000, async () => {
             const { rows } = await query(
-                `SELECT device_id, device_name, device_type, connected_at, metadata
+                `SELECT device_id, device_name, device_type, connected_at, metadata,
+                        readable_name, risk_level, message
            FROM connected_devices
            WHERE session_id = $1 AND student_id = $2 AND disconnected_at IS NULL`,
                 [sessionId, studentId]
@@ -199,10 +200,44 @@ export async function getStudentProcesses(req, res, next) {
 
         const result = await cached(`procs:${sessionId}:${studentId}`, 2000, async () => {
             const { rows } = await query(
-                `SELECT pid, process_name, cpu_percent, memory_mb, status, updated_at
+                `SELECT pid, process_name, cpu_percent, memory_mb, status, updated_at,
+                        risk_level, category
            FROM live_processes
            WHERE session_id = $1 AND student_id = $2
            ORDER BY updated_at DESC`,
+                [sessionId, studentId]
+            );
+            return rowsToCamel(rows);
+        });
+
+        res.json(result);
+    } catch (err) {
+        next(err);
+    }
+}
+
+/**
+ * GET /api/teacher/students/:rollNo/domain-activity?sessionId=...
+ * Returns aggregated domain activity for the student in the given session.
+ */
+export async function getStudentDomainActivity(req, res, next) {
+    try {
+        const { rollNo } = req.params;
+        const { sessionId } = req.query;
+
+        if (!sessionId) throw httpError(400, 'sessionId query param is required');
+
+        const stuResult = await query('SELECT id FROM students WHERE roll_no = $1', [rollNo]);
+        if (stuResult.rows.length === 0) throw httpError(404, 'Student not found');
+        const studentId = stuResult.rows[0].id;
+
+        const result = await cached(`domains:${sessionId}:${studentId}`, 2000, async () => {
+            const { rows } = await query(
+                `SELECT domain, request_count, risk_level, last_accessed
+           FROM domain_activity
+           WHERE session_id = $1 AND student_id = $2
+           ORDER BY request_count DESC
+           LIMIT 50`,
                 [sessionId, studentId]
             );
             return rowsToCamel(rows);

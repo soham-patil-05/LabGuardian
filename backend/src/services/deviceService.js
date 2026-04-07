@@ -4,17 +4,31 @@ import { query } from '../db/index.js';
 /* ─── connected_devices ─────────────────────────────────────────── */
 
 /**
- * Upsert a single device.
+ * Upsert a single device (with new enrichment fields).
  */
 export async function upsertDevice(sessionId, studentId, device, deviceType) {
     await query(
         `INSERT INTO connected_devices
-       (session_id, student_id, device_id, device_name, device_type, connected_at, metadata)
-     VALUES ($1, $2, $3, $4, $5, now(), $6)
+       (session_id, student_id, device_id, device_name, device_type, connected_at, metadata,
+        readable_name, risk_level, message)
+     VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9)
      ON CONFLICT (session_id, student_id, device_id)
      DO UPDATE SET disconnected_at = NULL,
-                   device_name     = EXCLUDED.device_name`,
-        [sessionId, studentId, device.id, device.name, deviceType, device.metadata ?? null]
+                   device_name     = EXCLUDED.device_name,
+                   readable_name   = COALESCE(EXCLUDED.readable_name, connected_devices.readable_name),
+                   risk_level      = COALESCE(EXCLUDED.risk_level, connected_devices.risk_level),
+                   message         = COALESCE(EXCLUDED.message, connected_devices.message)`,
+        [
+            sessionId,
+            studentId,
+            device.id,
+            device.name,
+            deviceType,
+            device.metadata ?? null,
+            device.readable_name ?? null,
+            device.risk_level ?? null,
+            device.message ?? null,
+        ]
     );
 }
 
@@ -43,11 +57,12 @@ export async function disconnectDevice(sessionId, studentId, deviceId) {
 }
 
 /**
- * Get currently-connected devices for student/session.
+ * Get currently-connected devices for student/session (with enrichment fields).
  */
 export async function getDevices(sessionId, studentId) {
     const { rows } = await query(
-        `SELECT device_id AS id, device_name AS name, device_type
+        `SELECT device_id AS id, device_name AS name, device_type,
+                readable_name, risk_level, message, metadata
      FROM connected_devices
      WHERE session_id = $1 AND student_id = $2 AND disconnected_at IS NULL`,
         [sessionId, studentId]

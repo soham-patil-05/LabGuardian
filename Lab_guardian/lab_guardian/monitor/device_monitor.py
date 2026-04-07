@@ -24,6 +24,41 @@ _prev_devices: dict[str, dict] = {}
 
 
 # ---------------------------------------------------------------------------
+# Classification helpers
+# ---------------------------------------------------------------------------
+
+def _classify_device(device_info: dict) -> dict:
+    """Add human-readable classification fields to a device info dict.
+
+    Enriches the device with:
+      - readable_name  : examiner-friendly label
+      - risk_level     : "high" | "medium" | "low"
+      - message        : short human-readable description
+
+    Original fields are preserved (non-destructive).
+    """
+    dev_type = device_info.get("type", "")
+    if dev_type == "usb":
+        device_info["readable_name"] = "USB Storage Device"
+        device_info["risk_level"] = "high"
+        device_info["message"] = "External USB device connected"
+    else:
+        device_info["readable_name"] = "External Storage"
+        device_info["risk_level"] = "medium"
+        device_info["message"] = "External storage detected"
+    return device_info
+
+
+def _make_meta(device_info: dict) -> dict:
+    """Build the standardised `meta` block for an event envelope."""
+    return {
+        "risk_level": device_info.get("risk_level", "medium"),
+        "category": device_info.get("type", "device"),
+        "message": device_info.get("message", "Device event"),
+    }
+
+
+# ---------------------------------------------------------------------------
 # Snapshot helpers
 # ---------------------------------------------------------------------------
 
@@ -41,7 +76,7 @@ def _collect_devices() -> dict[str, dict]:
         is_removable = "removable" in opts or part.device.startswith("/dev/sd")
         dev_type = "usb" if is_removable else "external"
 
-        devices[part.device] = {
+        dev_info = {
             "id": part.device,
             "name": f"{part.device} ({part.mountpoint})",
             "type": dev_type,
@@ -52,6 +87,9 @@ def _collect_devices() -> dict[str, dict]:
                 "used_gb": round(usage.used / (1024 ** 3), 2) if usage else None,
             },
         }
+        # Enrich with classification
+        _classify_device(dev_info)
+        devices[part.device] = dev_info
     return devices
 
 
@@ -90,13 +128,19 @@ async def run(send_fn):
         # Full snapshot periodically
         if now - last_snapshot_ts >= config.SNAPSHOT_INTERVAL or not _prev_devices:
             all_devs = list(curr.values())
+            snapshot_data = {
+                "usb": [d for d in all_devs if d["type"] == "usb"],
+                "external": [d for d in all_devs if d["type"] == "external"],
+            }
             await send_fn({
                 "type": "devices_snapshot",
-                "data": {
-                    "usb": [d for d in all_devs if d["type"] == "usb"],
-                    "external": [d for d in all_devs if d["type"] == "external"],
-                },
+                "data": snapshot_data,
                 "ts": time.time(),
+                "meta": {
+                    "risk_level": "high" if snapshot_data["usb"] else "low",
+                    "category": "device",
+                    "message": f"{len(all_devs)} device(s) connected",
+                },
             })
             last_snapshot_ts = now
         else:
@@ -104,9 +148,24 @@ async def run(send_fn):
             new_devs = set(curr) - set(_prev_devices)
             gone_devs = set(_prev_devices) - set(curr)
             for d in new_devs:
-                await send_fn({"type": "device_connected", "data": curr[d], "ts": time.time()})
+                dev_info = curr[d]
+                await send_fn({
+                    "type": "device_connected",
+                    "data": dev_info,
+                    "ts": time.time(),
+                    "meta": _make_meta(dev_info),
+                })
             for d in gone_devs:
-                await send_fn({"type": "device_disconnected", "data": {"id": d}, "ts": time.time()})
+                await send_fn({
+                    "type": "device_disconnected",
+                    "data": {"id": d},
+                    "ts": time.time(),
+                    "meta": {
+                        "risk_level": "low",
+                        "category": "device",
+                        "message": "Device disconnected",
+                    },
+                })
 
         _prev_devices = curr
 
@@ -134,6 +193,21 @@ async def _poll_udev(monitor, send_fn, timeout: float):
                 "type": "usb",
                 "metadata": {"subsystem": device.subsystem},
             }
-            await send_fn({"type": "device_connected", "data": dev_info, "ts": time.time()})
+            _classify_device(dev_info)
+            await send_fn({
+                "type": "device_connected",
+                "data": dev_info,
+                "ts": time.time(),
+                "meta": _make_meta(dev_info),
+            })
         elif action == "remove":
-            await send_fn({"type": "device_disconnected", "data": {"id": dev_id}, "ts": time.time()})
+            await send_fn({
+                "type": "device_disconnected",
+                "data": {"id": dev_id},
+                "ts": time.time(),
+                "meta": {
+                    "risk_level": "low",
+                    "category": "device",
+                    "message": "Device disconnected",
+                },
+            })

@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS connected_devices (
   connected_at timestamptz NOT NULL DEFAULT now(),
   disconnected_at timestamptz,
   metadata jsonb,
+  -- New enrichment columns (non-destructive addition)
+  readable_name TEXT,
+  risk_level TEXT,
+  message TEXT,
   UNIQUE(session_id, student_id, device_id)
 );
 
@@ -97,6 +101,9 @@ CREATE TABLE IF NOT EXISTS live_processes (
   memory_mb NUMERIC(10,2) DEFAULT 0,
   status TEXT NOT NULL CHECK (status IN ('running','ended')),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  -- New enrichment columns (non-destructive addition)
+  risk_level TEXT,
+  category TEXT,
   UNIQUE(session_id, student_id, pid)
 );
 
@@ -113,7 +120,20 @@ CREATE TABLE IF NOT EXISTS process_history (
   recorded_at timestamptz DEFAULT now()
 );
 
+-- domain_activity — tracks aggregated domain request counts per student/session
+CREATE TABLE IF NOT EXISTS domain_activity (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  session_id UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  domain TEXT NOT NULL,
+  request_count INT DEFAULT 0,
+  risk_level TEXT DEFAULT 'normal',
+  last_accessed timestamptz DEFAULT now(),
+  UNIQUE(session_id, student_id, domain)
+);
+
 CREATE INDEX IF NOT EXISTS idx_students_roll_no ON students(roll_no);
 CREATE INDEX IF NOT EXISTS idx_sessions_is_live ON sessions(is_live);
 CREATE INDEX IF NOT EXISTS idx_session_students_status ON session_students(session_id, current_status);
 CREATE INDEX IF NOT EXISTS idx_live_processes_student ON live_processes(student_id, session_id);
+CREATE INDEX IF NOT EXISTS idx_domain_activity_student ON domain_activity(student_id, session_id);
